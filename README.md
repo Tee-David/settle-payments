@@ -3,8 +3,10 @@
 Invoice payments over Paystack and Flutterwave, built with Laravel 13 and MySQL 8.
 
 A business raises an invoice, sends the customer a signed pay link, and the customer pays on the
-provider's own checkout page. No card details ever touch this app. Amounts are stored as whole
-kobo or cents, so no money passes through a float.
+provider's own checkout page. The provider's webhook then tells us the money moved, and the
+payment is confirmed with the provider and recorded against the invoice exactly once. No card
+details ever touch this app. Amounts are stored as whole kobo or cents, so no money passes through
+a float.
 
 ![CI](https://github.com/Tee-David/settle-payments/actions/workflows/ci.yml/badge.svg)
 
@@ -30,6 +32,22 @@ Signed pay link  ──►  GET /pay/{invoice}/{provider}
 - **Paystack works in minor units and Flutterwave in major units.** `App\Payments\Money` is the
   only place that converts between them.
 
+## How a payment is confirmed
+
+```text
+Provider  ──►  POST /webhooks/{provider}
+                 │  checks the signature on the raw body, stores the event, answers 200
+                 ▼
+               queue "webhooks"
+                 │  asks the provider about the reference (the body is never trusted for money)
+                 │  records the payment once, under a row lock and a unique index
+                 ▼
+               invoice updated, receipt emailed
+```
+
+Duplicates, forged requests, amounts that do not match and a provider that is down are all
+handled. [docs/webhooks.md](docs/webhooks.md) explains each decision.
+
 ## Running it
 
 Needs PHP 8.3, Composer and MySQL 8.
@@ -38,10 +56,12 @@ Needs PHP 8.3, Composer and MySQL 8.
 composer setup                  # install, copy .env, make an app key, migrate
 php artisan invoices:create ada@example.com 25000 --name="Ada Obi"
 php artisan serve
+php artisan queue:work --queue=webhooks,default
 ```
 
-Set `PAYSTACK_SECRET_KEY` and `FLUTTERWAVE_SECRET_KEY` in `.env` with test-mode keys. A provider
-with no key is turned off and its pay links answer 503.
+Set `PAYSTACK_SECRET_KEY`, `FLUTTERWAVE_SECRET_KEY` and `FLUTTERWAVE_WEBHOOK_HASH` in `.env` with
+test-mode values, and point each provider's webhook URL at `/webhooks/paystack` or
+`/webhooks/flutterwave`. A provider with no key is turned off.
 
 ## Tests
 
@@ -59,10 +79,12 @@ CI runs Pint, the tests on MySQL 8.4 and `composer audit` on every push and pull
 
 | Path | What is in it |
 | --- | --- |
-| `app/Payments/` | The `PaymentGateway` interface, one class per provider, `Money` |
-| `app/Http/Controllers/PayController.php` | Turns a signed pay link into a provider checkout |
-| `app/Models/` | `Invoice`, `Checkout` |
-| `app/Console/Commands/CreateInvoice.php` | Raises an invoice and prints its pay links |
+| `app/Payments/` | The `PaymentGateway` interface, one class per provider, `Money`, `Settlement` |
+| `app/Http/Controllers/` | `PayController` (pay links) and `WebhookController` |
+| `app/Jobs/ProcessWebhookEvent.php` | Confirms a stored event with the provider and settles it |
+| `app/Models/` | `Invoice`, `Checkout`, `Payment`, `WebhookEvent` |
+| `app/Console/Commands/` | `invoices:create`, and `webhooks:retry` for events that never settled |
+| `docs/webhooks.md` | Why the webhook pipeline works the way it does |
 | `deploy/` | Release script, systemd units and nginx config for a Linux server |
 | `.github/workflows/ci.yml` | Tests on every push; deploys `main` once a server is set up |
 
