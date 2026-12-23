@@ -31,7 +31,11 @@ interface PaymentGateway
      */
     public function hasValidSignature(Request $request): bool;
 
-    /** Reads the parts of a webhook body that matter here. Called only after the signature check. */
+    /**
+     * Reads the parts of a webhook body that matter here. Called only after the signature check.
+     *
+     * @param  array<string, mixed>  $payload
+     */
     public function parseEvent(array $payload): GatewayEvent;
 
     /**

@@ -30,7 +30,7 @@ class PaymentReceived extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
-        $invoice = $this->payment->invoice;
+        $invoice = $this->payment->invoice()->firstOrFail();
 
         return (new MailMessage)
             ->subject("Receipt for invoice {$invoice->number}")

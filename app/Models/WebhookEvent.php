@@ -53,7 +53,7 @@ class WebhookEvent extends Model
      * Payloads hold customer details, so settled and ignored events are not kept for ever.
      * Unmatched and failed events stay until a person has dealt with them.
      *
-     * @return Builder<self>
+     * @return Builder<static>
      */
     public function prunable(): Builder
     {

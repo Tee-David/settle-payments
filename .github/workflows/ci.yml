@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   test:
-    name: Style, tests and audit
+    name: Style, analysis, tests and audit
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -54,7 +54,15 @@ jobs:
       - name: Code style (Pint)
         run: vendor/bin/pint --test
 
-      - name: Tests on MySQL 8
+      - name: Static analysis (Larastan, level 8)
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      # The ledger migration creates triggers that make ledger_entries append-only. With binary
+      # logging on (the MySQL 8 default) that needs this setting, as on a production server.
+      - name: Allow the ledger triggers
+        run: mysql -h 127.0.0.1 -uroot -proot -e "SET GLOBAL log_bin_trust_function_creators = 1"
+
+      - name: Tests on MySQL 8, including real concurrent workers
         run: php artisan test
 
       - name: Known vulnerabilities in dependencies

@@ -85,6 +85,7 @@ final class FlutterwaveGateway implements PaymentGateway
         return is_string($hash) && $hash !== '' && hash_equals($this->webhookHash, $hash);
     }
 
+    /** @param  array<string, mixed>  $payload */
     public function parseEvent(array $payload): GatewayEvent
     {
         $type = (string) ($payload['event'] ?? '');
