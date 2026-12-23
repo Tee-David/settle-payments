@@ -36,21 +36,38 @@ Signed pay link  ──►  GET /pay/{invoice}/{provider}
 
 ```text
 Provider  ──►  POST /webhooks/{provider}
-                 │  checks the signature on the raw body, stores the event, answers 200
+                 │  signature and timestamp checked on the raw body, event stored, 200 at once
                  ▼
                queue "webhooks"
                  │  asks the provider about the reference (the body is never trusted for money)
                  │  records the payment once, under a row lock and a unique index
+                 │  posts a balanced journal to an append-only ledger
                  ▼
-               invoice updated, receipt emailed
+               invoice updated, receipt emailed after commit
+
+Every 15 minutes  payments:reconcile asks the provider about checkouts that never heard back
+Every day         ledger:check adds the ledger up from the start and checks it
 ```
 
-Duplicates, forged requests, amounts that do not match and a provider that is down are all
-handled. [docs/webhooks.md](docs/webhooks.md) explains each decision.
+## What makes it safe
+
+| Risk | What stops it | Proved by |
+| --- | --- | --- |
+| Forged or replayed webhook | HMAC on the raw body, 5-minute timestamp window, no downgrade to the older header | `PaystackSignatureTest` |
+| Same webhook twice | Unique payload hash, then a check for the reference | `PaystackWebhookTest` |
+| Two workers at once | Invoice row lock and a unique index on the reference | `ConcurrentSettlementTest`: 8 real processes, 1 payment |
+| Body says more than was paid | Amount, currency and status re-read from the provider | `PaystackWebhookTest` |
+| Provider down | Queue retries with backoff, then `failed` with the reason | `WebhookRetryTest` |
+| Webhook never arrives | `payments:reconcile` asks the provider directly | `ReconcileTest` |
+| Money history rewritten | Double-entry journals; MySQL triggers refuse UPDATE and DELETE | `LedgerTest` |
+| Books drift from payments | `ledger:check` recomputes every balance from the ledger | `LedgerTest`, `ReconcileTest` |
+
+[docs/design.md](docs/design.md) explains each decision, with a sequence diagram.
 
 ## Running it
 
-Needs PHP 8.3, Composer and MySQL 8.
+Needs PHP 8.3, Composer and MySQL 8. The ledger migration creates triggers, so with binary logging
+on, run `SET GLOBAL log_bin_trust_function_creators = 1;` once as a MySQL admin.
 
 ```sh
 composer setup                  # install, copy .env, make an app key, migrate
@@ -59,9 +76,9 @@ php artisan serve
 php artisan queue:work --queue=webhooks,default
 ```
 
-Set `PAYSTACK_SECRET_KEY`, `FLUTTERWAVE_SECRET_KEY` and `FLUTTERWAVE_WEBHOOK_HASH` in `.env` with
-test-mode values, and point each provider's webhook URL at `/webhooks/paystack` or
-`/webhooks/flutterwave`. A provider with no key is turned off.
+Set `PAYSTACK_SECRET_KEY`, `PAYSTACK_WEBHOOK_SECRET`, `FLUTTERWAVE_SECRET_KEY` and
+`FLUTTERWAVE_WEBHOOK_HASH` in `.env` with test-mode values, and point each provider's webhook URL
+at `/webhooks/paystack` or `/webhooks/flutterwave`. A provider with no key is turned off.
 
 ## Tests
 
@@ -73,18 +90,20 @@ Tests run on MySQL, not SQLite, so they see the same locking and index behaviour
 settings can be changed through the environment. Every provider call is faked, and
 `Http::preventStrayRequests()` fails any test that forgets to fake one.
 
-CI runs Pint, the tests on MySQL 8.4 and `composer audit` on every push and pull request.
+CI runs Pint, Larastan at level 8, the tests on MySQL 8.4 and `composer audit` on every push and
+pull request.
 
 ## Layout
 
 | Path | What is in it |
 | --- | --- |
 | `app/Payments/` | The `PaymentGateway` interface, one class per provider, `Money`, `Settlement` |
+| `app/Ledger/` | The double-entry ledger: accounts, balanced journals, balances |
 | `app/Http/Controllers/` | `PayController` (pay links) and `WebhookController` |
 | `app/Jobs/ProcessWebhookEvent.php` | Confirms a stored event with the provider and settles it |
-| `app/Models/` | `Invoice`, `Checkout`, `Payment`, `WebhookEvent` |
-| `app/Console/Commands/` | `invoices:create`, and `webhooks:retry` for events that never settled |
-| `docs/webhooks.md` | Why the webhook pipeline works the way it does |
+| `app/Models/` | `Invoice`, `Checkout`, `Payment`, `WebhookEvent`, `LedgerEntry` |
+| `app/Console/Commands/` | `invoices:create`, `webhooks:retry`, `payments:reconcile`, `ledger:check` |
+| `docs/design.md` | How money moves through the app, and why |
 | `deploy/` | Release script, systemd units and nginx config for a Linux server |
 | `.github/workflows/ci.yml` | Tests on every push; deploys `main` once a server is set up |
 
