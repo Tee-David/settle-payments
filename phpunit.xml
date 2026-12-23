@@ -23,7 +23,6 @@
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
-        <env name="APP_KEY" value="base64:mNpT0I60RZUs7XL8tM9jInZHymzL6vg58m7ObXJEes0="/>
         <!-- Tests run on MySQL, like production: the exactly-once rules lean on its row locks and unique indexes. -->
         <env name="DB_CONNECTION" value="mysql" force="false"/>
         <env name="DB_HOST" value="127.0.0.1" force="false"/>
