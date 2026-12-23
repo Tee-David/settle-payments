@@ -1,0 +1,16 @@
+# Runs Laravel's scheduler (routes/console.php). Copy to /etc/systemd/system/, then:
+#   sudo systemctl enable --now settle-scheduler
+[Unit]
+Description=Settle scheduler
+After=network.target mysql.service
+
+[Service]
+User=deploy
+Group=www-data
+WorkingDirectory=/var/www/settle/current
+ExecStart=/usr/bin/php /var/www/settle/current/artisan schedule:work
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

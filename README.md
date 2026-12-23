@@ -1,0 +1,72 @@
+# Settle
+
+Invoice payments over Paystack and Flutterwave, built with Laravel 13 and MySQL 8.
+
+A business raises an invoice, sends the customer a signed pay link, and the customer pays on the
+provider's own checkout page. No card details ever touch this app. Amounts are stored as whole
+kobo or cents, so no money passes through a float.
+
+![CI](https://github.com/Tee-David/settle-payments/actions/workflows/ci.yml/badge.svg)
+
+## How a payment starts
+
+```text
+php artisan invoices:create ada@example.com 25000
+        │
+        ▼
+Signed pay link  ──►  GET /pay/{invoice}/{provider}
+                        │  checks the signature and that something is still due
+                        │  opens a checkout row with our own reference and the amount due
+                        ▼
+                      Paystack or Flutterwave checkout page
+```
+
+- **Pay links are signed URLs** that run out after 7 days. Changing the invoice number or the
+  provider in a link breaks the signature.
+- **The amount is worked out on the server** from what is still due. It is never read from the
+  request.
+- **Each checkout gets a reference made on the server** (`INV-…-XXXXXXXXXX`). That reference is
+  how a later confirmation from the provider finds its invoice.
+- **Paystack works in minor units and Flutterwave in major units.** `App\Payments\Money` is the
+  only place that converts between them.
+
+## Running it
+
+Needs PHP 8.3, Composer and MySQL 8.
+
+```sh
+composer setup                  # install, copy .env, make an app key, migrate
+php artisan invoices:create ada@example.com 25000 --name="Ada Obi"
+php artisan serve
+```
+
+Set `PAYSTACK_SECRET_KEY` and `FLUTTERWAVE_SECRET_KEY` in `.env` with test-mode keys. A provider
+with no key is turned off and its pay links answer 503.
+
+## Tests
+
+```sh
+php artisan test
+```
+
+Tests run on MySQL, not SQLite, so they see the same locking and index behaviour as production. `phpunit.xml` expects a `settle_test` database for a `settle` user; any of the `DB_`
+settings can be changed through the environment. Every provider call is faked, and
+`Http::preventStrayRequests()` fails any test that forgets to fake one.
+
+CI runs Pint, the tests on MySQL 8.4 and `composer audit` on every push and pull request.
+
+## Layout
+
+| Path | What is in it |
+| --- | --- |
+| `app/Payments/` | The `PaymentGateway` interface, one class per provider, `Money` |
+| `app/Http/Controllers/PayController.php` | Turns a signed pay link into a provider checkout |
+| `app/Models/` | `Invoice`, `Checkout` |
+| `app/Console/Commands/CreateInvoice.php` | Raises an invoice and prints its pay links |
+| `deploy/` | Release script, systemd units and nginx config for a Linux server |
+| `.github/workflows/ci.yml` | Tests on every push; deploys `main` once a server is set up |
+
+## Deploying
+
+`main` deploys to a single Ubuntu server over SSH with release folders, an atomic switch, a health
+check and an automatic switch back on failure. See [deploy/README.md](deploy/README.md).

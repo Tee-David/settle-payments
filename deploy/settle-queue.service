@@ -1,0 +1,16 @@
+# Runs the queue worker. Copy to /etc/systemd/system/, then:
+#   sudo systemctl enable --now settle-queue
+[Unit]
+Description=Settle queue worker
+After=network.target mysql.service
+
+[Service]
+User=deploy
+Group=www-data
+WorkingDirectory=/var/www/settle/current
+ExecStart=/usr/bin/php /var/www/settle/current/artisan queue:work --queue=default --sleep=1 --max-time=3600
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
