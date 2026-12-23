@@ -23,7 +23,6 @@
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
-        <env name="APP_KEY" value="base64:mNpT0I60RZUs7XL8tM9jInZHymzL6vg58m7ObXJEes0="/>
         <!-- Tests run on MySQL, like production: the exactly-once rules lean on its row locks and unique indexes. -->
         <env name="DB_CONNECTION" value="mysql" force="false"/>
         <env name="DB_HOST" value="127.0.0.1" force="false"/>
@@ -35,6 +34,7 @@
         <!-- No real provider is ever called from a test. -->
         <env name="PAYSTACK_SECRET_KEY" value="sk_test_paystack"/>
         <env name="FLUTTERWAVE_SECRET_KEY" value="FLWSECK_TEST-flutterwave"/>
+        <env name="FLUTTERWAVE_WEBHOOK_HASH" value="flutterwave-test-hash"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

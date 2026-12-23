@@ -19,8 +19,8 @@ class CheckoutFactory extends Factory
             'invoice_id' => Invoice::factory(),
             'provider' => 'paystack',
             'reference' => 'INV-TEST-'.Str::upper(Str::random(10)),
-            'amount' => fn (array $attributes) => Invoice::find($attributes['invoice_id'])->balance(),
-            'currency' => fn (array $attributes) => Invoice::find($attributes['invoice_id'])->currency,
+            'amount' => fn (array $attributes) => Invoice::query()->whereKey($attributes['invoice_id'])->firstOrFail()->balance(),
+            'currency' => fn (array $attributes) => Invoice::query()->whereKey($attributes['invoice_id'])->firstOrFail()->currency,
             'status' => CheckoutStatus::Pending,
         ];
     }

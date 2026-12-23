@@ -11,8 +11,14 @@ pass. It is skipped until the repository has the settings below.
   `deploy ALL=(root) NOPASSWD: /usr/bin/systemctl reload php8.3-fpm`
 - `/var/www/settle/shared/.env` with the production settings (`APP_ENV=production`,
   `APP_DEBUG=false`, the database and the provider keys). It never goes into Git.
+- MySQL must allow the ledger's append-only triggers to be created by the migration. With binary
+  logging on (the default), run once as an admin: `SET PERSIST log_bin_trust_function_creators = 1;`
+  Then give the app's own user `SELECT, INSERT` only on `ledger_entries`, so even a stolen app
+  password cannot rewrite money history.
 - `nginx.conf` from this folder, then TLS with certbot.
-- The two systemd units from this folder, for the queue worker and the scheduler.
+- The two systemd units from this folder, for the queue worker and the scheduler. The scheduler
+  runs `webhooks:retry`, `payments:reconcile` and `ledger:check`. Send the app's error log to your
+  alerts, because each of those logs an error when money does not add up.
 
 ## Repository settings
 

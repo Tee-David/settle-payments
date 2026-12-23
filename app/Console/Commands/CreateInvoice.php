@@ -7,6 +7,7 @@ use App\Payments\Money;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
@@ -49,12 +50,13 @@ class CreateInvoice extends Command
             return self::FAILURE;
         }
 
-        $invoice = Invoice::create([
+        // The invoice and its first ledger journal are written together or not at all.
+        $invoice = DB::transaction(fn () => Invoice::create([
             'customer_email' => $input['email'],
             'customer_name' => $input['name'],
             'currency' => $input['currency'],
             'amount_due' => $amount,
-        ]);
+        ]));
 
         $this->components->info("Invoice {$invoice->number} for ".Money::format($amount, $invoice->currency));
 

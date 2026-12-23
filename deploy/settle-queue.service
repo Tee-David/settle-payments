@@ -8,7 +8,7 @@ After=network.target mysql.service
 User=deploy
 Group=www-data
 WorkingDirectory=/var/www/settle/current
-ExecStart=/usr/bin/php /var/www/settle/current/artisan queue:work --queue=default --sleep=1 --max-time=3600
+ExecStart=/usr/bin/php /var/www/settle/current/artisan queue:work --queue=webhooks,default --sleep=1 --max-time=3600
 Restart=always
 RestartSec=5
 

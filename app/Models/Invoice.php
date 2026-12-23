@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use App\Enums\InvoiceStatus;
+use App\Ledger\Account;
+use App\Ledger\Ledger;
+use App\Ledger\Line;
 use Database\Factories\InvoiceFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -44,6 +47,14 @@ class Invoice extends Model
     {
         static::creating(function (Invoice $invoice) {
             $invoice->number ??= 'INV-'.now()->format('ymd').'-'.Str::upper(Str::random(6));
+        });
+
+        // Raising an invoice is the first journal in its life: the customer now owes the amount.
+        static::created(function (Invoice $invoice) {
+            app(Ledger::class)->post("Invoice {$invoice->number} raised", $invoice->currency, [
+                Line::debit(Account::Receivable, $invoice->amount_due),
+                Line::credit(Account::Revenue, $invoice->amount_due),
+            ], $invoice);
         });
     }
 
