@@ -4,13 +4,11 @@ namespace App\Jobs;
 
 use App\Enums\WebhookStatus;
 use App\Models\WebhookEvent;
-use App\Notifications\PaymentReceived;
 use App\Payments\GatewayManager;
 use App\Payments\Settlement;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
-use Illuminate\Support\Facades\Notification;
 use Throwable;
 
 /**
@@ -73,12 +71,6 @@ class ProcessWebhookEvent implements ShouldQueue
         $result = $settlement->settle($event->provider, $parsed->reference, $transaction);
 
         $event->finish($result->status, $result->note, $result->payment);
-
-        if ($result->status === WebhookStatus::Processed) {
-            $invoice = $result->payment->invoice;
-            Notification::route('mail', [$invoice->customer_email => $invoice->customer_name])
-                ->notify(new PaymentReceived($result->payment));
-        }
     }
 
     /** Every retry failed. The event stays visible as failed until `webhooks:retry --failed`. */

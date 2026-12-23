@@ -4,11 +4,16 @@ namespace App\Payments;
 
 use App\Enums\CheckoutStatus;
 use App\Enums\InvoiceStatus;
+use App\Ledger\Account;
+use App\Ledger\Ledger;
+use App\Ledger\Line;
 use App\Models\Checkout;
 use App\Models\Invoice;
 use App\Models\Payment;
+use App\Notifications\PaymentReceived;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 
 /**
  * Records a payment against its invoice, once, and only when the provider's own answer matches
@@ -20,6 +25,8 @@ use Illuminate\Support\Facades\DB;
  */
 final class Settlement
 {
+    public function __construct(private readonly Ledger $ledger) {}
+
     public function settle(string $provider, string $reference, ?VerifiedTransaction $transaction): SettlementResult
     {
         $checkout = Checkout::query()->where('provider', $provider)->where('reference', $reference)->first();
@@ -28,8 +35,8 @@ final class Settlement
             return SettlementResult::unmatched("No {$provider} checkout has the reference {$reference}.");
         }
 
-        if ($problem = $this->mismatch($checkout, $transaction)) {
-            return SettlementResult::unmatched($problem);
+        if ($transaction === null || $problem = $this->mismatch($checkout, $transaction)) {
+            return SettlementResult::unmatched($problem ?? "{$provider} has no transaction with this reference.");
         }
 
         try {
@@ -41,10 +48,9 @@ final class Settlement
         }
     }
 
-    private function mismatch(Checkout $checkout, ?VerifiedTransaction $transaction): ?string
+    private function mismatch(Checkout $checkout, VerifiedTransaction $transaction): ?string
     {
         return match (true) {
-            $transaction === null => "{$checkout->provider} has no transaction with this reference.",
             ! $transaction->successful => "{$checkout->provider} does not report this transaction as successful.",
             $transaction->reference !== $checkout->reference => "{$checkout->provider} answered about a different reference ({$transaction->reference}).",
             $transaction->currency !== $checkout->currency => "Paid in {$transaction->currency}, but the checkout was in {$checkout->currency}. Nothing was recorded.",
@@ -80,6 +86,24 @@ final class Settlement
             'paid_at' => $transaction->paidAt ?? now(),
         ]);
 
+        // Two pay links for one invoice can both be paid. The money is real, so all of it is
+        // recorded: what the invoice still owed clears the receivable, and the rest is held as a
+        // credit owed back to the customer until someone decides on a refund.
+        $applied = min($payment->amount, $invoice->balance());
+        $excess = $payment->amount - $applied;
+
+        $this->ledger->post(
+            "Payment {$payment->provider_reference} on invoice {$invoice->number}",
+            $payment->currency,
+            array_values(array_filter([
+                Line::debit(Account::clearingFor($payment->provider), $payment->amount),
+                $applied > 0 ? Line::credit(Account::Receivable, $applied) : null,
+                $excess > 0 ? Line::credit(Account::CustomerCredit, $excess) : null,
+            ])),
+            $invoice,
+            $payment,
+        );
+
         $invoice->amount_paid += $payment->amount;
 
         if ($invoice->amount_paid >= $invoice->amount_due && $invoice->status === InvoiceStatus::Open) {
@@ -90,12 +114,13 @@ final class Settlement
         $invoice->save();
         $checkout->update(['status' => CheckoutStatus::Completed, 'completed_at' => now()]);
 
-        // Two pay links for one invoice can both be paid. The money is real, so it is recorded,
-        // and the note says a refund or credit has to be decided.
-        $over = $invoice->amount_paid - $invoice->amount_due;
+        // Queued only once this transaction commits (see PaymentReceived), so a rollback never
+        // sends a receipt for money that was not recorded.
+        Notification::route('mail', [$invoice->customer_email => $invoice->customer_name])
+            ->notify(new PaymentReceived($payment));
 
-        return SettlementResult::recorded($payment, $over > 0
-            ? 'Invoice overpaid by '.Money::format($over, $invoice->currency).'. Decide on a refund or a credit.'
+        return SettlementResult::recorded($payment, $excess > 0
+            ? 'Invoice overpaid by '.Money::format($excess, $invoice->currency).', held as customer credit. Decide on a refund or a credit.'
             : null);
     }
 
