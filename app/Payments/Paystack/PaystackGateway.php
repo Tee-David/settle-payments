@@ -24,6 +24,8 @@ final class PaystackGateway implements PaymentGateway
     public function __construct(
         private readonly string $secretKey,
         private readonly string $baseUrl = 'https://api.paystack.co',
+        private readonly string $webhookSecret = '',
+        private readonly int $toleranceSeconds = 300,
     ) {}
 
     public function name(): string
@@ -57,21 +59,63 @@ final class PaystackGateway implements PaymentGateway
     }
 
     /**
-     * Paystack signs the raw body with HMAC-SHA512, keyed with the secret key, in the
-     * x-paystack-signature header. Test and live keys differ, so a test event can never pass on a
-     * live server.
+     * Paystack signs webhooks in one of two ways, both HMAC-SHA512 over the raw body:
+     *
+     * - Paystack-Signature: t=<unix time>,v1=<key id>:<signature>. The signed text is "<t>.<body>",
+     *   keyed with the webhook signing secret. The timestamp stops a captured request from being
+     *   replayed later, and during a secret rotation Paystack sends one v1 for each secret.
+     * - x-paystack-signature: the older scheme, keyed with the API secret key, with no timestamp.
+     *
+     * Once a signing secret is configured, the older header is refused, so an attacker cannot fall
+     * back to the weaker scheme. Every comparison is constant-time.
      */
     public function hasValidSignature(Request $request): bool
     {
-        $signature = $request->header('x-paystack-signature');
-
-        if (! $this->isConfigured() || ! is_string($signature) || $signature === '') {
+        if (! $this->isConfigured()) {
             return false;
         }
 
-        return hash_equals(hash_hmac('sha512', $request->getContent(), $this->secretKey), strtolower($signature));
+        if ($this->webhookSecret !== '') {
+            return $this->hasValidTimestampedSignature((string) $request->header('paystack-signature'), $request->getContent());
+        }
+
+        $signature = $request->header('x-paystack-signature');
+
+        return is_string($signature) && $signature !== ''
+            && hash_equals(hash_hmac('sha512', $request->getContent(), $this->secretKey), strtolower($signature));
     }
 
+    private function hasValidTimestampedSignature(string $header, string $body): bool
+    {
+        $timestamp = null;
+        $signatures = [];
+
+        foreach (explode(',', $header) as $part) {
+            [$key, $value] = array_pad(explode('=', trim($part), 2), 2, '');
+
+            if ($key === 't' && ctype_digit($value)) {
+                $timestamp = (int) $value;
+            } elseif ($key === 'v1' && str_contains($value, ':')) {
+                $signatures[] = substr($value, strpos($value, ':') + 1);
+            }
+        }
+
+        if ($timestamp === null || $signatures === [] || abs(time() - $timestamp) > $this->toleranceSeconds) {
+            return false;
+        }
+
+        $expected = hash_hmac('sha512', $timestamp.'.'.$body, $this->webhookSecret);
+
+        foreach ($signatures as $signature) {
+            if (hash_equals($expected, strtolower($signature))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param  array<string, mixed>  $payload */
     public function parseEvent(array $payload): GatewayEvent
     {
         $type = (string) ($payload['event'] ?? '');

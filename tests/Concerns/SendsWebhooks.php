@@ -23,6 +23,28 @@ trait SendsWebhooks
         ], content: $body);
     }
 
+    /**
+     * Paystack's newer scheme: Paystack-Signature: t=<time>,v1=<key id>:<HMAC-SHA512 of "t.body">.
+     *
+     * @param  list<string>  $secrets  one v1 per secret, as during a secret rotation
+     */
+    protected function paystackSignedWebhook(array $event, array $secrets = ['whsec_test'], ?int $timestamp = null): TestResponse
+    {
+        $body = json_encode($event);
+        $timestamp ??= time();
+        $parts = ["t={$timestamp}"];
+
+        foreach ($secrets as $i => $secret) {
+            $parts[] = "v1=whk_key{$i}:".hash_hmac('sha512', $timestamp.'.'.$body, $secret);
+        }
+
+        return $this->call('POST', '/webhooks/paystack', server: [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_PAYSTACK_SIGNATURE' => implode(',', $parts),
+        ], content: $body);
+    }
+
     protected function flutterwaveWebhook(array $event, string $hash = 'flutterwave-test-hash', bool $legacyHeader = false): TestResponse
     {
         $body = json_encode($event);

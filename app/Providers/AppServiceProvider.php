@@ -19,6 +19,8 @@ class AppServiceProvider extends ServiceProvider
             new PaystackGateway(
                 (string) config('payments.paystack.secret_key'),
                 (string) config('payments.paystack.base_url'),
+                (string) config('payments.paystack.webhook_secret'),
+                (int) config('payments.webhooks.tolerance_seconds'),
             ),
             new FlutterwaveGateway(
                 (string) config('payments.flutterwave.secret_key'),

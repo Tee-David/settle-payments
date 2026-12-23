@@ -17,6 +17,10 @@ return [
         // Real webhook bodies are a few kilobytes. Anything bigger is refused before it is read.
         'max_bytes' => 64 * 1024,
 
+        // A signed webhook timestamp older or newer than this is refused, so a captured request
+        // cannot be replayed later. Keep the server clock in sync (NTP) for this to work.
+        'tolerance_seconds' => 300,
+
         // Requests a minute from one provider and address before throttling starts.
         'per_minute' => 300,
 
@@ -26,6 +30,10 @@ return [
 
     'paystack' => [
         'secret_key' => env('PAYSTACK_SECRET_KEY', ''),
+        // The webhook signing secret (whsec_...) from Developers > API configuration. Once it is
+        // set, only the timestamped Paystack-Signature header is accepted. Without it, the older
+        // x-paystack-signature header, keyed with the secret key, is used.
+        'webhook_secret' => env('PAYSTACK_WEBHOOK_SECRET', ''),
         'base_url' => env('PAYSTACK_BASE_URL', 'https://api.paystack.co'),
     ],
 
