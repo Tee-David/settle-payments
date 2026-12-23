@@ -35,6 +35,7 @@
         <!-- No real provider is ever called from a test. -->
         <env name="PAYSTACK_SECRET_KEY" value="sk_test_paystack"/>
         <env name="FLUTTERWAVE_SECRET_KEY" value="FLWSECK_TEST-flutterwave"/>
+        <env name="FLUTTERWAVE_WEBHOOK_HASH" value="flutterwave-test-hash"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

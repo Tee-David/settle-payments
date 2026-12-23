@@ -4,6 +4,7 @@ namespace App\Payments;
 
 use App\Models\Checkout;
 use App\Models\Invoice;
+use Illuminate\Http\Request;
 
 /**
  * What the app needs from a payment provider. Each provider speaks its own API; everything past
@@ -23,4 +24,21 @@ interface PaymentGateway
      * @throws ProviderException
      */
     public function startCheckout(Checkout $checkout, Invoice $invoice, string $returnUrl): string;
+
+    /**
+     * Checks that a webhook really came from the provider, against the raw body exactly as it
+     * arrived. Must compare in constant time.
+     */
+    public function hasValidSignature(Request $request): bool;
+
+    /** Reads the parts of a webhook body that matter here. Called only after the signature check. */
+    public function parseEvent(array $payload): GatewayEvent;
+
+    /**
+     * Asks the provider about a transaction by our reference. Returns null when the provider has
+     * no such transaction.
+     *
+     * @throws ProviderException
+     */
+    public function verifyTransaction(string $reference): ?VerifiedTransaction;
 }
